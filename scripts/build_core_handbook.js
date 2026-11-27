@@ -53,12 +53,13 @@ function table(headers, rows, widths) {
   });
 }
 
+function build(title, purpose) {
 const c = [];
 c.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 240 },
-  children: [new TextRun({ text: "Informatica PowerCenter to PySpark Migration Handbook", font: FONT, size: 32, bold: true })] }));
+  children: [new TextRun({ text: title, font: FONT, size: 32, bold: true })] }));
 
 c.push(H1("1. Purpose"));
-c.push(P("This handbook sets out the conversion rules that apply to every PowerCenter workflow and mapping when they are moved to Python notebooks using PySpark on Databricks. Follow it for every object in scope."));
+c.push(P(purpose));
 
 c.push(H1("2. Object Mapping"));
 c.push(table(["PowerCenter Object", "PySpark / Databricks Equivalent", "Rule"], [
@@ -153,7 +154,7 @@ c.push(P("A workflow or mapping is complete only when all of the following are t
 ].forEach((t) => c.push(Bullet(t)));
 
 const doc = new Document({
-  title: "Informatica PowerCenter to PySpark Migration Handbook",
+  title,
   styles: {
     default: { document: { run: { font: FONT, size: 22, color: "000000" } } },
     paragraphStyles: [{
@@ -172,8 +173,19 @@ const doc = new Document({
   }],
 });
 
-Packer.toBuffer(doc).then((buf) => {
-  const f = path.join(OUT, "Informatica_to_PySpark_Core_Handbook.docx");
-  fs.writeFileSync(f, buf);
-  console.log("wrote", f);
-});
+return doc;
+}
+
+const EDITIONS = [
+  ["Informatica_to_PySpark_Core_Handbook.docx", "Informatica PowerCenter to PySpark Migration Handbook",
+   "This handbook sets out the conversion rules that apply to every PowerCenter workflow and mapping when they are moved to Python notebooks using PySpark on Databricks. Follow it for every object in scope."],
+  ["Metlife_Informatica_to_PySpark_Core_Handbook.docx", "Metlife: Informatica PowerCenter to PySpark Migration Handbook",
+   "This handbook sets out the conversion rules for the Metlife migration project. They apply to every PowerCenter workflow and mapping moved to Python notebooks using PySpark on Databricks. Follow it for every object in scope."],
+];
+(async () => {
+  for (const [file, title, purpose] of EDITIONS) {
+    const f = path.join(OUT, file);
+    fs.writeFileSync(f, await Packer.toBuffer(build(title, purpose)));
+    console.log("wrote", f);
+  }
+})();
