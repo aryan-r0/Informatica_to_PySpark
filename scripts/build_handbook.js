@@ -1,6 +1,7 @@
-// Builds two Word files with the same structure:
-//   1. Metlife_Informatica_to_PySpark_Handbook_TEMPLATE.docx  (placeholders highlighted in yellow)
-//   2. Metlife_Informatica_to_PySpark_Handbook_GENERIC.docx   (ready-made generic handbook)
+// Builds Word handbooks with the same structure, for two profiles:
+//   Metlife  -> Metlife_Informatica_to_PySpark_Handbook_{TEMPLATE,GENERIC}.docx
+//   Generalized -> Generalized_Informatica_to_PySpark_Handbook_{TEMPLATE,GENERIC}.docx (any project)
+// TEMPLATE = placeholders highlighted in yellow; GENERIC = ready-made handbook with example names.
 // Usage: node scripts/build_handbook.js [outputDir]
 const fs = require("fs");
 const path = require("path");
@@ -19,12 +20,35 @@ const BLUE = "1F3864";
 const ACCENT = "2E75B6";
 const PAGE_W = 12240, MARGIN = 1080, CONTENT_W = PAGE_W - 2 * MARGIN; // 10080 DXA
 
-function build(isTemplate) {
+// Text substitutions turn the Metlife (insurance) wording into a project-agnostic version.
+const PROFILES = [
+  { prefix: "Metlife", subs: [], projectRow: null },
+  {
+    prefix: "Generalized",
+    portability: true,
+    projectRow: ["{{<Project Name>}}", "Generalized: applies to any PowerCenter to PySpark migration"],
+    subs: [
+      [/Metlife/g, null], // replaced by the project label (see build)
+      [/metlife_etl/g, "edw_etl"], [/metlife\./g, "edw."],
+      [/POLICY_CLAIM/g, "CUSTOMER_ORDER"],
+      [/(?<![A-Za-z])POLICY(?![A-Za-z])/g, "CUSTOMER"], [/(?<![a-z])policy(?![a-z])/g, "customer"],
+      [/CLAIMS/g, "ORDERS"], [/CLAIM/g, "ORDER"], [/claims/g, "orders"],
+      [/PREMIUM/g, "ORDER_VALUE"], [/premium_amt/g, "order_amt"],
+      [/AGENTS/g, "SUPPLIERS"], [/AGENT/g, "SUPPLIER"], [/(?<![a-z])agent(?![a-z])/g, "supplier"],
+      [/COVERAGE/g, "ORDER_LINES"],
+    ],
+  },
+];
+
+function build(isTemplate, profile) {
+  const projectLabel = isTemplate ? "{{<Project Name>}}" : "Generalized Edition (any project)";
+  const sub = (t) => profile.subs.reduce((acc, [re, to]) => acc.replace(re, to === null ? projectLabel : to), t);
   // V(templateText, genericText)
   const V = (t, g) => (isTemplate ? t : g);
 
   // Inline markup: **bold**, `code`, {{placeholder}} (highlighted in template, plain in generic)
   function runs(text, base = {}) {
+    text = sub(text);
     const out = [];
     const re = /(\*\*[^*]+\*\*|`[^`]+`|\{\{[^}]+\}\})/g;
     let last = 0, m;
@@ -93,7 +117,7 @@ function build(isTemplate) {
   // Title block
   c.push(new Paragraph({
     alignment: AlignmentType.LEFT, spacing: { after: 40 },
-    children: [new TextRun({ text: "Metlife", font: FONT, size: 22, bold: true, color: ACCENT })],
+    children: runs("Metlife", { font: FONT, size: 22, bold: true, color: ACCENT }),
   }));
   c.push(new Paragraph({
     spacing: { after: 60 },
@@ -111,16 +135,17 @@ function build(isTemplate) {
   // 1. Document control
   c.push(H1("1. Document Control and Project Overview"));
   c.push(table(["Field", "Value"], [
-    ["Project Name", "Metlife"],
+    ["Project Name", profile.projectRow ? V(...profile.projectRow) : "Metlife"],
     ["Project Type", "Migration project: ETL re-platforming"],
     ["Source Platform", V("Informatica PowerCenter {{<version, e.g. 10.5.x>}} (Repository: {{<repo name>}})", "Informatica PowerCenter 10.x (Designer, Workflow Manager, Workflow Monitor)")],
-    ["Target Platform", V("Databricks {{<DBR version>}} on {{<Azure / AWS / GCP>}}: Python notebooks + PySpark, Delta Lake, Unity Catalog {{<catalog name>}}", "Databricks (Python notebooks + PySpark), Delta Lake, Unity Catalog, Databricks Jobs (Workflows)")],
+    ["Target Platform", V("Databricks {{<DBR version>}} on {{<Azure / AWS / GCP>}}: Python notebooks + PySpark, Delta Lake, Unity Catalog {{<catalog name>}}", "Databricks (Python notebooks + PySpark), Delta Lake, Unity Catalog, Databricks Jobs (Workflows)") +
+      (profile.portability ? ". Other Spark platforms: job arguments for `dbutils.widgets`, Hive/Glue for Unity Catalog, Airflow for Jobs; open-source Delta or Iceberg for `MERGE`." : "")],
     ["Scope", V("{{<n>}} workflows, {{<n>}} sessions, {{<n>}} mappings, {{<n>}} mapplets in folders {{<folder list>}}", "All in-scope workflows, worklets, sessions, mappings, mapplets, parameter files and connections")],
     ["Version / Date", V("{{<1.0>}} / {{<DD-MMM-YYYY>}}", "1.0 / Baseline")],
     ["Prepared by / Approved by", V("{{<author>}} / {{<approver>}}", "Migration engineering team / Data platform lead")],
   ], [2600, 7480], 18));
   c.push(spacer());
-  c.push(P("**Purpose.** This handbook is the single reference for converting PowerCenter objects to Databricks. It maps every PowerCenter component to its PySpark equivalent, lists the features that have no direct equivalent together with the agreed workaround, and sets the coding, testing and sign-off standards each converted mapping must meet."));
+  c.push(P("**Purpose.** The single reference for converting PowerCenter objects to Databricks: PySpark equivalents, workarounds for features with no direct equivalent, and the coding, testing and sign-off standards for every mapping."));
 
   // 2. Object-level mapping
   c.push(H1("2. Platform Object Mapping"));
@@ -147,7 +172,7 @@ function build(isTemplate) {
     ["Filter", "FIL_ACTIVE_POLICY", "`df.filter(cond)`", "NULL condition drops the row in both tools."],
     ["Router", "RTR_CLAIM_TYPE", "One `filter()` per group; default group = NOT(any group)", "Groups are not exclusive: a row can land in several. `cache()` input first."],
     ["Joiner", "JNR_POLICY_CLAIM", "`detail.join(master, keys, how)`", "Normal = inner; Master Outer = left (keep detail); Detail Outer = right; Full Outer = full."],
-    ["Lookup (connected)", "LKP_AGENT", "Left join + `F.broadcast()`", "Dedupe lookup by key first to honour First/Last/Any match policy; default value via `coalesce`."],
+    ["Lookup (connected)", "LKP_AGENT", "Left join + `F.broadcast()`", "Dedupe lookup by key first to honour the First/Last/Any match rule; default value via `coalesce`."],
     ["Lookup (unconnected)", "LKP_PRODUCT_CODE", "Pre-join on the call key", "Replace `:LKP.x()` with a left join; avoid Python UDF dictionaries on large data."],
     ["Lookup (dynamic cache)", "LKP_DYN_CUSTOMER", "Dedupe + Delta `MERGE`", "No equivalent. See Section 5."],
     ["Aggregator", "AGG_CLAIM_TOTAL", "`groupBy().agg()`", "Non-aggregated ports return the last row in PowerCenter: use `F.max_by()` / `F.last()` with explicit order."],
@@ -305,7 +330,7 @@ function build(isTemplate) {
 
   return new Document({
     creator: "Migration team",
-    title: "Metlife Informatica PowerCenter to Databricks PySpark Migration Handbook",
+    title: profile.prefix + " " + "Informatica PowerCenter to Databricks PySpark Migration Handbook",
     styles: {
       default: { document: { run: { font: FONT, size: 22 } } },
       paragraphStyles: [
@@ -320,7 +345,7 @@ function build(isTemplate) {
     numbering: { config: [{ reference: "bullets", levels: [{ level: 0, format: LevelFormat.BULLET, text: "•", alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 360, hanging: 260 } } } }] }] },
     sections: [{
       properties: { page: { size: { width: PAGE_W, height: 15840 }, margin: { top: 1080, bottom: 1080, left: MARGIN, right: MARGIN } } },
-      headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: [new TextRun({ text: `Metlife | PowerCenter → Databricks PySpark Migration Handbook${isTemplate ? " (Template)" : ""}`, size: 16, color: "808080" })] })] }) },
+      headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: runs(`${profile.prefix === "Metlife" ? "Metlife" : (isTemplate ? "<Project Name>" : "Generalized")} | PowerCenter → Databricks PySpark Migration Handbook${isTemplate ? " (Template)" : ""}`, { size: 16, color: "808080" }) })] }) },
       footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: "Page ", size: 16, color: "808080" }), new TextRun({ children: [PageNumber.CURRENT], size: 16, color: "808080" }), new TextRun({ text: " of ", size: 16, color: "808080" }), new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 16, color: "808080" })] })] }) },
       children: c,
     }],
@@ -328,8 +353,9 @@ function build(isTemplate) {
 }
 
 (async () => {
-  for (const [isTemplate, name] of [[true, "Metlife_Informatica_to_PySpark_Handbook_TEMPLATE.docx"], [false, "Metlife_Informatica_to_PySpark_Handbook_GENERIC.docx"]]) {
-    const buf = await Packer.toBuffer(build(isTemplate));
+  for (const profile of PROFILES) for (const isTemplate of [true, false]) {
+    const name = `${profile.prefix}_Informatica_to_PySpark_Handbook_${isTemplate ? "TEMPLATE" : "GENERIC"}.docx`;
+    const buf = await Packer.toBuffer(build(isTemplate, profile));
     fs.writeFileSync(path.join(OUT, name), buf);
     console.log("wrote", path.join(OUT, name));
   }
