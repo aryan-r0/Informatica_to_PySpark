@@ -16,8 +16,8 @@ fs.mkdirSync(OUT, { recursive: true });
 
 const FONT = "Calibri";
 const MONO = "Consolas";
-const BLUE = "1F3864";
-const ACCENT = "2E75B6";
+const BLUE_C = "1F3864";
+const ACCENT_C = "2E75B6";
 const PAGE_W = 12240, MARGIN = 1080, CONTENT_W = PAGE_W - 2 * MARGIN; // 10080 DXA
 
 // Text substitutions turn the Metlife (insurance) wording into a project-agnostic version.
@@ -30,17 +30,18 @@ const PROFILES = [
     subs: [
       [/Metlife/g, null], // replaced by the project label (see build)
       [/metlife_etl/g, "edw_etl"], [/metlife\./g, "edw."],
-      [/POLICY_CLAIM/g, "CUSTOMER_ORDER"],
+      [/POLICY_CLAIM/g, "CUST_ORDER"], [/FIL_ACTIVE_POLICY/g, "FIL_ACTIVE_CUST"],
       [/(?<![A-Za-z])POLICY(?![A-Za-z])/g, "CUSTOMER"], [/(?<![a-z])policy(?![a-z])/g, "customer"],
       [/CLAIMS/g, "ORDERS"], [/CLAIM/g, "ORDER"], [/claims/g, "orders"],
-      [/PREMIUM/g, "ORDER_VALUE"], [/premium_amt/g, "order_amt"],
+      [/PREMIUM/g, "ORDER_AMT"], [/premium_amt/g, "order_amt"],
       [/AGENTS/g, "SUPPLIERS"], [/AGENT/g, "SUPPLIER"], [/(?<![a-z])agent(?![a-z])/g, "supplier"],
       [/COVERAGE/g, "ORDER_LINES"],
     ],
   },
 ];
 
-function build(isTemplate, profile) {
+function build(isTemplate, profile, plain = false) {
+  const BLUE = plain ? "000000" : BLUE_C, ACCENT = plain ? "000000" : ACCENT_C;
   const projectLabel = isTemplate ? "{{<Project Name>}}" : "Generalized Edition (any project)";
   const sub = (t) => profile.subs.reduce((acc, [re, to]) => acc.replace(re, to === null ? projectLabel : to), t);
   // V(templateText, genericText)
@@ -69,7 +70,7 @@ function build(isTemplate, profile) {
   const H2 = (text) => new Paragraph({ heading: HeadingLevel.HEADING_2, children: [new TextRun(text)] });
   const Bullet = (text) => new Paragraph({ numbering: { reference: "bullets", level: 0 }, children: runs(text), spacing: { after: 40 } });
 
-  const border = { style: BorderStyle.SINGLE, size: 4, color: "BFBFBF" };
+  const border = { style: BorderStyle.SINGLE, size: 4, color: plain ? "000000" : "BFBFBF" };
   const borders = { top: border, bottom: border, left: border, right: border };
 
   function table(headers, rows, widths, fontSize = 17) {
@@ -77,10 +78,10 @@ function build(isTemplate, profile) {
     const mkCell = (txt, w, header, shade) => new TableCell({
       width: { size: w, type: WidthType.DXA },
       borders,
-      shading: header ? { fill: BLUE, type: ShadingType.CLEAR, color: "auto" } : shade ? { fill: "EAF1FB", type: ShadingType.CLEAR, color: "auto" } : undefined,
+      shading: plain ? undefined : header ? { fill: BLUE, type: ShadingType.CLEAR, color: "auto" } : shade ? { fill: "EAF1FB", type: ShadingType.CLEAR, color: "auto" } : undefined,
       margins: { top: 40, bottom: 40, left: 80, right: 80 },
       children: String(txt).split("\n").map((line) => new Paragraph({
-        children: runs(line, header ? { bold: true, color: "FFFFFF", size: fontSize } : { size: fontSize }),
+        children: runs(line, header ? { bold: true, color: plain ? "000000" : "FFFFFF", size: fontSize } : { size: fontSize }),
       })),
     });
     return new Table({
@@ -95,6 +96,11 @@ function build(isTemplate, profile) {
   }
 
   function code(lines) {
+    if (plain) return lines.map((l, i) => new Paragraph({
+      children: runs(l.length ? l : " ", { font: MONO, size: 16 }),
+      spacing: { after: 0, line: 240 }, indent: { left: 180 },
+      keepLines: true, keepNext: i < lines.length - 1,
+    })).concat([new Paragraph({ spacing: { after: 80 }, children: [] })]);
     return lines.map((l, i) => new Paragraph({
       children: runs(l.length ? l : " ", { font: MONO, size: 16 }),
       shading: { fill: "F2F2F2", type: ShadingType.CLEAR, color: "auto" },
@@ -115,6 +121,10 @@ function build(isTemplate, profile) {
   const c = [];
 
   // Title block
+  if (plain) {
+    c.push(new Paragraph({ alignment: AlignmentType.CENTER, spacing: { after: 240 },
+      children: [new TextRun({ text: "Informatica PowerCenter to PySpark Migration Handbook", font: FONT, size: 32, bold: true })] }));
+  } else {
   c.push(new Paragraph({
     alignment: AlignmentType.LEFT, spacing: { after: 40 },
     children: runs("Metlife", { font: FONT, size: 22, bold: true, color: ACCENT }),
@@ -132,7 +142,14 @@ function build(isTemplate, profile) {
       { size: 20, italics: true, color: "595959" }),
   }));
 
+  }
+
   // 1. Document control
+  if (plain) {
+    c.push(H1("1. Overview"));
+    c.push(P("This handbook covers converting Informatica PowerCenter workflows and mappings into Python notebooks using PySpark on Databricks (Delta Lake, Unity Catalog, Databricks Jobs). It gives the PySpark equivalent for each PowerCenter component, workarounds for features that have no direct equivalent, and the standards for coding, testing and sign-off."));
+    c.push(P("The same patterns work on other Spark platforms: use job arguments instead of `dbutils.widgets`, Hive Metastore or Glue instead of Unity Catalog, and Airflow instead of Databricks Jobs. `MERGE` is available in open-source Delta Lake and Iceberg."));
+  } else {
   c.push(H1("1. Document Control and Project Overview"));
   c.push(table(["Field", "Value"], [
     ["Project Name", profile.projectRow ? V(...profile.projectRow) : "Metlife"],
@@ -146,6 +163,8 @@ function build(isTemplate, profile) {
   ], [2600, 7480], 18));
   c.push(spacer());
   c.push(P("**Purpose.** The single reference for converting PowerCenter objects to Databricks: PySpark equivalents, workarounds for features with no direct equivalent, and the coding, testing and sign-off standards for every mapping."));
+
+  }
 
   // 2. Object-level mapping
   c.push(H1("2. Platform Object Mapping"));
@@ -258,7 +277,7 @@ function build(isTemplate, profile) {
     "ctl     = spark.table(\"" + V("{{<ops_schema>}}", "metlife.ops") + ".etl_control\").filter(F.col(\"job_name\") == job)",
     "last_wm = ctl.select(\"max_value\").first()[0]",
     "inc_df  = src_df.filter(F.col(\"updated_ts\") > F.lit(last_wm))",
-    "new_wm  = inc_df.agg(F.max(\"updated_ts\")).first()[0]   # save to etl_control after load succeeds",
+    "new_wm  = inc_df.agg(F.max(\"updated_ts\")).first()[0]   # save after load succeeds",
   ]));
   c.push(P("**Previous-row variable port → window function**"));
   c.push(...code([
@@ -345,17 +364,21 @@ function build(isTemplate, profile) {
     numbering: { config: [{ reference: "bullets", levels: [{ level: 0, format: LevelFormat.BULLET, text: "•", alignment: AlignmentType.LEFT, style: { paragraph: { indent: { left: 360, hanging: 260 } } } }] }] },
     sections: [{
       properties: { page: { size: { width: PAGE_W, height: 15840 }, margin: { top: 1080, bottom: 1080, left: MARGIN, right: MARGIN } } },
-      headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: runs(`${profile.prefix === "Metlife" ? "Metlife" : (isTemplate ? "<Project Name>" : "Generalized")} | PowerCenter → Databricks PySpark Migration Handbook${isTemplate ? " (Template)" : ""}`, { size: 16, color: "808080" }) })] }) },
-      footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: "Page ", size: 16, color: "808080" }), new TextRun({ children: [PageNumber.CURRENT], size: 16, color: "808080" }), new TextRun({ text: " of ", size: 16, color: "808080" }), new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 16, color: "808080" })] })] }) },
+      ...(plain ? {} : { headers: { default: new Header({ children: [new Paragraph({ alignment: AlignmentType.RIGHT, children: runs(`${profile.prefix === "Metlife" ? "Metlife" : (isTemplate ? "<Project Name>" : "Generalized")} | PowerCenter → Databricks PySpark Migration Handbook${isTemplate ? " (Template)" : ""}`, { size: 16, color: "808080" }) })] }) },
+      footers: { default: new Footer({ children: [new Paragraph({ alignment: AlignmentType.CENTER, children: [new TextRun({ text: "Page ", size: 16, color: "808080" }), new TextRun({ children: [PageNumber.CURRENT], size: 16, color: "808080" }), new TextRun({ text: " of ", size: 16, color: "808080" }), new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 16, color: "808080" })] })] }) } }),
       children: c,
     }],
   });
 }
 
 (async () => {
-  for (const profile of PROFILES) for (const isTemplate of [true, false]) {
-    const name = `${profile.prefix}_Informatica_to_PySpark_Handbook_${isTemplate ? "TEMPLATE" : "GENERIC"}.docx`;
-    const buf = await Packer.toBuffer(build(isTemplate, profile));
+  const jobs = [];
+  for (const profile of PROFILES) for (const isTemplate of [true, false])
+    jobs.push([`${profile.prefix}_Informatica_to_PySpark_Handbook_${isTemplate ? "TEMPLATE" : "GENERIC"}.docx`, isTemplate, profile, false]);
+  // Plain black-and-white edition of the generalized generic handbook (no header/footer)
+  jobs.push(["Generalized_Informatica_to_PySpark_Handbook_BASIC.docx", false, PROFILES[1], true]);
+  for (const [name, isTemplate, profile, plain] of jobs) {
+    const buf = await Packer.toBuffer(build(isTemplate, profile, plain));
     fs.writeFileSync(path.join(OUT, name), buf);
     console.log("wrote", path.join(OUT, name));
   }
